@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OTN割接方案助手</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f5f7;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 顶栏 */
+    .topbar {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    .topbar-title { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+    .topbar-title .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    .btn-export {
+      background: #4f46e5; color: #fff; border: none; padding: 8px 18px;
+      border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 500;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-export:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-export:not(:disabled):hover { background: #4338ca; }
+
+    /* 消息区 */
+    .messages {
+      flex: 1; overflow-y: auto; padding: 24px 16px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .msg-row { display: flex; align-items: flex-end; gap: 10px; }
+    .msg-row.user { flex-direction: row-reverse; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; flex-shrink: 0;
+    }
+    .avatar.agent { background: #1a1a2e; color: #fff; }
+    .avatar.user  { background: #4f46e5; color: #fff; }
+    .bubble {
+      max-width: 68%; padding: 12px 16px; border-radius: 16px;
+      font-size: 14px; line-height: 1.7; word-break: break-word;
+    }
+    .bubble.agent {
+      background: #fff; border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08); color: #1a1a2e;
+    }
+    .bubble.user { background: #4f46e5; border-bottom-right-radius: 4px; color: #fff; }
+
+    /* markdown */
+    .bubble.agent h1,.bubble.agent h2,.bubble.agent h3 { margin: 12px 0 6px; font-size: 15px; }
+    .bubble.agent p { margin-bottom: 8px; }
+    .bubble.agent ul,.bubble.agent ol { padding-left: 18px; margin-bottom: 8px; }
+    .bubble.agent table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+    .bubble.agent th,.bubble.agent td { border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left; }
+    .bubble.agent th { background: #f3f4f6; }
+    .bubble.agent code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+    .bubble.agent pre code { display: block; padding: 10px; overflow-x: auto; }
+
+    /* 工具结果卡片 */
+    .tool-card {
+      max-width: 72%;
+      margin-left: 44px;   /* 和 agent 气泡对齐 */
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-left: 3px solid #6366f1;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      font-size: 13px;
+    }
+    .tool-card-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 14px;
+      background: #f5f3ff;
+      border-bottom: 1px solid #e5e7eb;
+      font-weight: 600; color: #4f46e5;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tool-card-header .icon { font-size: 14px; }
+    .tool-card-header .chevron { margin-left: auto; transition: transform 0.2s; }
+    .tool-card-header .chevron.open { transform: rotate(180deg); }
+    .tool-card-body { padding: 12px 14px; }
+
+    /* 工具结果里的 kv 行 */
+    .kv-row { display: flex; gap: 8px; margin-bottom: 6px; align-items: flex-start; }
+    .kv-key { color: #6b7280; min-width: 90px; flex-shrink: 0; }
+    .kv-val { color: #1a1a2e; font-weight: 500; }
+    .tag {
+      display: inline-block; padding: 1px 8px; border-radius: 10px;
+      font-size: 11px; font-weight: 600; margin: 1px 2px;
+    }
+    .tag.red   { background: #fee2e2; color: #b91c1c; }
+    .tag.green { background: #dcfce7; color: #166534; }
+    .tag.blue  { background: #dbeafe; color: #1d4ed8; }
+    .tag.gray  { background: #f3f4f6; color: #374151; }
+
+    /* business 列表 */
+    .biz-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    .biz-table th { background: #f9fafb; text-align: left; padding: 5px 8px; color: #6b7280; font-weight: 500; }
+    .biz-table td { padding: 5px 8px; border-top: 1px solid #f3f4f6; }
+
+    /* loading 动画 */
+    .typing { display: flex; align-items: center; gap: 5px; padding: 14px 16px; }
+    .typing span {
+      width: 7px; height: 7px; background: #9ca3af; border-radius: 50%;
+      animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-8px)} }
+
+    /* 阶段提示（开发者可见的渐进式加载状态）*/
+    .phase-badge {
+      display: flex;
+      justify-content: center;
+      margin: 2px 0;
+    }
+    .phase-badge span {
+      font-size: 11px;
+      color: #9ca3af;
+      background: #f9fafb;
+      border: 1px dashed #e5e7eb;
+      padding: 3px 12px;
+      border-radius: 20px;
+      font-family: monospace;
+      letter-spacing: 0.3px;
+    }
+
+    /* 完成提示 */
+    .done-banner {
+      text-align: center; padding: 10px 16px;
+      background: #dcfce7; color: #166534;
+      border-radius: 10px; font-size: 13px; font-weight: 500;
+    }
+
+    /* 输入区 */
+    .input-area {
+      flex-shrink: 0; background: #fff;
+      border-top: 1px solid #e5e7eb; padding: 14px 16px;
+    }
+    .input-inner { max-width: 860px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+    .input-box {
+      flex: 1; border: 1.5px solid #e5e7eb; border-radius: 12px;
+      padding: 10px 14px; font-size: 14px; resize: none; outline: none;
+      max-height: 120px; min-height: 42px; line-height: 1.5;
+      font-family: inherit; transition: border-color 0.2s;
+    }
+    .input-box:focus { border-color: #4f46e5; }
+    .btn-send {
+      background: #4f46e5; color: #fff; border: none;
+      width: 42px; height: 42px; border-radius: 10px; cursor: pointer;
+      font-size: 18px; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-send:not(:disabled):hover { background: #4338ca; }
+    .hint { font-size: 12px; color: #9ca3af; text-align: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- 顶栏 -->
+  <div class="topbar">
+    <div class="topbar-title">
+      <div class="dot"></div>
+      OTN割接方案智能助手
+    </div>
+    <button class="btn-export" :disabled="!isDone" @click="exportPlan">⬇ 下载方案</button>
+  </div>
+
+  <!-- 消息列表 -->
+  <div class="messages" ref="msgContainer">
+    <template v-for="(msg, idx) in messages" :key="idx">
+
+      <!-- loading 气泡 -->
+      <div v-if="msg.type === 'loading'" class="msg-row agent">
+        <div class="avatar agent">🤖</div>
+        <div class="bubble agent typing"><span></span><span></span><span></span></div>
+      </div>
+
+      <!-- 阶段变化提示（渐进式加载状态） -->
+      <div v-else-if="msg.type === 'phase'" class="phase-badge">
+        <span>{{ msg.text }}</span>
+      </div>
+
+      <!-- 工具结果卡片 -->
+      <div v-else-if="msg.type === 'tool_result'" class="tool-card">
+        <div class="tool-card-header" @click="msg.open = !msg.open">
+          <span class="icon">⚙️</span>
+          <span>{{ toolLabel(msg.tool) }}</span>
+          <span class="chevron" :class="{ open: msg.open }">▾</span>
+        </div>
+        <div class="tool-card-body" v-show="msg.open">
+          <!-- parse_excel 结果 -->
+          <template v-if="msg.tool === 'parse_excel'">
+            <div class="kv-row">
+              <span class="kv-key">业务总数</span>
+              <span class="kv-val">{{ msg.result.business_count }} 条</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">高风险业务</span>
+              <span class="kv-val">
+                <span v-for="b in msg.result.high_risk_business" :key="b" class="tag red">{{ b }}</span>
+                <span v-if="!msg.result.high_risk_business?.length" class="tag green">无</span>
+              </span>
+            </div>
+            <div class="kv-row"><span class="kv-key">摘要</span><span class="kv-val">{{ msg.result.summary }}</span></div>
+            <table class="biz-table" v-if="msg.result.businesses?.length">
+              <tr><th>编号</th><th>类型</th><th>客户</th><th>保护</th></tr>
+              <tr v-for="b in msg.result.businesses" :key="b.id">
+                <td><span class="tag blue">{{ b.id }}</span></td>
+                <td>{{ b.type }}</td>
+                <td>{{ b.client }}</td>
+                <td>
+                  <span class="tag" :class="b.protection === '无' ? 'red' : 'green'">{{ b.protection }}</span>
+                </td>
+              </tr>
+            </table>
+          </template>
+
+          <!-- get_device_template 结果 -->
+          <template v-else-if="msg.tool === 'get_device_template'">
+            <div class="kv-row"><span class="kv-key">设备型号</span><span class="kv-val">{{ msg.result.model }}</span></div>
+            <div class="kv-row"><span class="kv-key">备份命令</span><span class="kv-val"><code>{{ msg.result.template?.backup_cmd }}</code></span></div>
+            <div class="kv-row"><span class="kv-key">回退超时</span><span class="kv-val">{{ msg.result.template?.rollback_timeout }} 分钟</span></div>
+            <div class="kv-row" style="flex-direction:column; gap:4px">
+              <span class="kv-key">操作步骤</span>
+              <div v-for="(step, i) in msg.result.template?.migration_steps" :key="i"
+                   style="padding: 3px 0; color: #374151; border-top: 1px solid #f3f4f6;">
+                {{ step }}
+              </div>
+            </div>
+            <div class="kv-row" v-if="msg.result.note">
+              <span class="kv-key">备注</span><span class="kv-val" style="color:#b45309">{{ msg.result.note }}</span>
+            </div>
+          </template>
+
+          <!-- 其他工具通用展示 -->
+          <template v-else>
+            <pre style="font-size:12px; white-space:pre-wrap; color:#374151">{{ JSON.stringify(msg.result, null, 2) }}</pre>
+          </template>
+        </div>
+      </div>
+
+      <!-- 完成提示 -->
+      <div v-else-if="msg.type === 'done'" class="done-banner">
+        ✅ 方案已生成完毕，点击右上角「下载方案」保存
+      </div>
+
+      <!-- 正常对话气泡 -->
+      <div v-else class="msg-row" :class="msg.role">
+        <div class="avatar" :class="msg.role">{{ msg.role === 'agent' ? '🤖' : '👤' }}</div>
+        <div class="bubble" :class="msg.role">
+          <span v-if="msg.role === 'agent'" v-html="renderMd(msg.content)"></span>
+          <span v-else>{{ msg.content }}</span>
+        </div>
+      </div>
+
+    </template>
+  </div>
+
+  <!-- 输入区 -->
+  <div class="input-area">
+    <div class="input-inner">
+      <textarea
+        class="input-box"
+        v-model="inputText"
+        placeholder="输入消息，按 Enter 发送，Shift+Enter 换行"
+        @keydown.enter.exact.prevent="send"
+        :disabled="isLoading"
+        rows="1"
+        ref="inputEl"
+      ></textarea>
+      <button class="btn-send" @click="send" :disabled="isLoading || !inputText.trim()">
+        {{ isLoading ? '…' : '↑' }}
+      </button>
+    </div>
+    <div class="hint">由 Pangu DeepSeek-R1 驱动 · 信息仅用于生成割接方案</div>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, nextTick, onMounted } = Vue
+const API_BASE = "http://localhost:8000"
+
+createApp({
+  setup() {
+    const messages     = ref([])
+    const inputText    = ref("")
+    const isLoading    = ref(false)
+    const isDone       = ref(false)
+    const phaseHistory = ref([])   // 记录已显示过的阶段，避免重复插入
+    const sessionId    = ref(null)
+    const msgContainer = ref(null)
+    const inputEl      = ref(null)
+
+    const scrollToBottom = () => nextTick(() => {
+      if (msgContainer.value) msgContainer.value.scrollTop = msgContainer.value.scrollHeight
+    })
+
+    const renderMd = (text) => text ? marked.parse(text) : ""
+
+    const toolLabel = (name) => ({
+      parse_excel: '已查询业务清单数据',
+      get_device_template: '已读取设备操作模板',
+    }[name] || `工具调用：${name}`)
+
+    const removeLoading = () => {
+      const idx = messages.value.findIndex(m => m.type === 'loading')
+      if (idx !== -1) messages.value.splice(idx, 1)
+    }
+
+    const sendMessage = async (text) => {
+      isLoading.value = true
+      messages.value.push({ type: 'loading' })
+      scrollToBottom()
+
+      try {
+        const res = await fetch(`${API_BASE}/chat/${sessionId.value}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }))
+          throw new Error(err.detail || res.statusText)
+        }
+
+        const data = await res.json()
+        // data: { reply, done, tool_calls_made, tool_results }
+
+        removeLoading()
+
+        // ── 阶段变化提示（渐进式上下文加载状态）──────────────
+        // 从后端返回的 phase 字段直接读取，不在前端推断
+        const phaseLabels = {
+          0: '🔍 Phase 0 · INTENT MATCH — 扫描 skills/ 匹配意图',
+          1: '📋 Phase 1 · SKILL LOADED — 读取 SKILL.md，开始 workflow',
+          2: '🔧 Phase 2 · TOOLCALL — 按需加载 references/ + 执行 scripts/',
+          3: '📄 Phase 3 · GENERATE — 生成方案',
+        }
+        const planName = { optical: '光层环插', single_site: '单站迁移', service: '业务迁移' }
+        const currentPhase = data.phase || 1
+        const lastPhase = phaseHistory.value[phaseHistory.value.length - 1]
+        // 只在阶段发生变化时插入提示
+        if (currentPhase !== lastPhase) {
+          phaseHistory.value.push(currentPhase)
+          messages.value.push({
+            type: 'phase',
+            text: (phaseLabels[currentPhase] || `Phase ${currentPhase}`)
+                + (data.matched_skill ? ` [${data.matched_skill}]` : ''),
+          })
+        }
+
+        // ── 工具结果卡片（在 agent 回复之前）──────────────────
+        if (data.tool_results && data.tool_results.length > 0) {
+          for (const tr of data.tool_results) {
+            messages.value.push({
+              type: 'tool_result',
+              tool: tr.tool,
+              args: tr.args,
+              result: tr.result,
+              open: true,
+            })
+          }
+        }
+
+        // ── Agent 文字回复 ──────────────────────────────────
+        if (data.reply) {
+          messages.value.push({ type: 'normal', role: 'agent', content: data.reply })
+        }
+
+        if (data.done) {
+          isDone.value = true
+          messages.value.push({ type: 'done' })
+        }
+
+      } catch(e) {
+        removeLoading()
+        messages.value.push({ type: 'normal', role: 'agent', content: `⚠️ 请求出错：${e.message}` })
+      } finally {
+        isLoading.value = false
+        scrollToBottom()
+        nextTick(() => inputEl.value?.focus())
+      }
+    }
+
+    const initSession = async () => {
+      try {
+        const res  = await fetch(`${API_BASE}/session`, { method: 'POST' })
+        const data = await res.json()
+        sessionId.value = data.session_id
+        await sendMessage('你好，我需要制作一份OTN机房搬迁割接方案')
+      } catch(e) {
+        messages.value.push({
+          type: 'normal', role: 'agent',
+          content: `⚠️ 无法连接后端（${API_BASE}），请确认 FastAPI 已启动。错误：${e.message}`
+        })
+      }
+    }
+
+    const send = async () => {
+      const text = inputText.value.trim()
+      if (!text || isLoading.value || !sessionId.value) return
+      messages.value.push({ type: 'normal', role: 'user', content: text })
+      inputText.value = ""
+      scrollToBottom()
+      await sendMessage(text)
+    }
+
+    const exportPlan = () => {
+      if (sessionId.value) window.open(`${API_BASE}/export/${sessionId.value}`, '_blank')
+    }
+
+    onMounted(() => initSession())
+
+    return { messages, inputText, isLoading, isDone, phaseHistory, msgContainer, inputEl,
+             send, exportPlan, renderMd, toolLabel }
+  }
+}).mount('#app')
+</script>
+</body>
+</html>

@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent v2 — 通用 Skill Agent</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --indigo:   #4f46e5;
+      --indigo-d: #4338ca;
+      --dark:     #1a1a2e;
+      --bg:       #f5f5f7;
+      --border:   #e5e7eb;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #app {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* ── Topbar ────────────────────────────────────────────────── */
+    .topbar {
+      background: var(--dark);
+      color: #fff;
+      padding: 0 20px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+      z-index: 10;
+    }
+    .topbar-logo {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      white-space: nowrap;
+    }
+    .topbar-logo span { color: #a5b4fc; }
+    .dot-pulse {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #4ade80; flex-shrink: 0;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    .state-badge {
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+      transition: background 0.3s, color 0.3s;
+    }
+    .topbar-spacer { flex: 1; }
+    .btn-topbar {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      padding: 5px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+    .btn-topbar:hover { background: rgba(255,255,255,0.2); }
+
+    /* ── Plan Bar ─────────────────────────────────────────────── */
+    .plan-bar {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      flex-shrink: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease;
+    }
+    .plan-bar-collapsed { max-height: 40px; }
+    .plan-bar-expanded  { max-height: 300px; }
+    .plan-bar-header {
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .plan-bar-intent {
+      font-size: 13px;
+      color: #374151;
+      font-weight: 500;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .plan-bar-intent em {
+      font-style: normal;
+      color: #6b7280;
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .step-dots { display: flex; gap: 5px; align-items: center; }
+    .step-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      flex-shrink: 0;
+      title: attr(data-title);
+      cursor: default;
+    }
+    .step-dot[data-status="pending"]          { background: #d1d5db; }
+    .step-dot[data-status="waiting_approval"] { background: #f59e0b; }
+    .step-dot[data-status="running"]          { background: #3b82f6; animation: running-pulse .8s infinite; }
+    .step-dot[data-status="done"]             { background: #22c55e; }
+    .step-dot[data-status="failed"]           { background: #ef4444; }
+    .step-dot[data-status="skipped"]          { background: #9ca3af; }
+    @keyframes running-pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    .plan-bar-toggle {
+      font-size: 12px;
+      color: #9ca3af;
+      transition: transform 0.2s;
+      flex-shrink: 0;
+    }
+    .plan-bar-toggle.open { transform: rotate(180deg); }
+
+    .plan-bar-body {
+      padding: 8px 0 12px;
+    }
+    .plan-step-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 0;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .plan-step-num {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: #f3f4f6;
+      color: #6b7280;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .plan-step-num.done    { background: #dcfce7; color: #166534; }
+    .plan-step-num.running { background: #dbeafe; color: #1d4ed8; }
+    .plan-step-num.failed  { background: #fee2e2; color: #b91c1c; }
+    .plan-step-num.skipped { background: #f3f4f6; color: #9ca3af; }
+    .plan-step-desc { flex: 1; color: #374151; }
+    .perm-tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+    .perm-read    { background: #e0f2fe; color: #0369a1; }
+    .perm-execute { background: #fef3c7; color: #d97706; }
+    .perm-write   { background: #fee2e2; color: #dc2626; }
+    .perm-admin   { background: #fce7f3; color: #be185d; }
+
+    /* ── Messages ─────────────────────────────────────────────── */
+    .messages {
+      flex: 1;
+      min-height: 0;        /* 关键：flex 子元素需要此属性才能触发内部滚动 */
+      overflow-y: scroll;   /* scroll（非 auto）确保滚动条始终可见 */
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg-row { display: flex; align-items: flex-end; gap: 9px; }
+    .msg-row.user { flex-direction: row-reverse; }
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; flex-shrink: 0;
+    }
+    .avatar.agent { background: var(--dark); color: #fff; }
+    .avatar.user  { background: var(--indigo); color: #fff; }
+    .bubble {
+      max-width: 70%;
+      padding: 11px 15px;
+      border-radius: 16px;
+      font-size: 14px;
+      line-height: 1.7;
+      word-break: break-word;
+    }
+    .bubble.agent {
+      background: #fff;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+      color: var(--dark);
+    }
+    .bubble.user {
+      background: var(--indigo);
+      border-bottom-right-radius: 4px;
+      color: #fff;
+    }
+    /* markdown in agent bubble */
+    .bubble.agent h1,.bubble.agent h2,.bubble.agent h3 {
+      margin: 12px 0 6px; font-size: 15px; color: var(--dark);
+    }
+    .bubble.agent h2 { font-size: 14px; }
+    .bubble.agent p  { margin-bottom: 8px; }
+    .bubble.agent ul,.bubble.agent ol { padding-left: 18px; margin-bottom: 8px; }
+    .bubble.agent li { margin-bottom: 3px; }
+    .bubble.agent table {
+      border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px;
+    }
+    .bubble.agent th,.bubble.agent td {
+      border: 1px solid var(--border); padding: 6px 10px; text-align: left;
+    }
+    .bubble.agent th { background: #f9fafb; font-weight: 600; }
+    .bubble.agent code {
+      background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12px;
+    }
+    .bubble.agent pre { margin: 8px 0; }
+    .bubble.agent pre code {
+      display: block; padding: 10px; overflow-x: auto; border-radius: 8px;
+    }
+    .bubble.agent blockquote {
+      border-left: 3px solid #e5e7eb;
+      padding-left: 10px;
+      color: #6b7280;
+      margin: 4px 0;
+    }
+    .bubble.agent hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+
+    /* ── State change indicator ──────────────────────────────── */
+    .state-change {
+      display: flex;
+      justify-content: center;
+      margin: 4px 0;
+    }
+    .state-change-inner {
+      font-size: 11px;
+      color: #9ca3af;
+      background: #f9fafb;
+      border: 1px dashed var(--border);
+      padding: 3px 14px;
+      border-radius: 20px;
+      font-family: monospace;
+    }
+
+    /* ── Tool call cards ─────────────────────────────────────── */
+    .tool-card {
+      max-width: 72%;
+      margin-left: 41px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--indigo);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+      font-size: 13px;
+    }
+    .tool-card-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 12px;
+      background: #f5f3ff;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600; color: var(--indigo);
+      cursor: pointer; user-select: none;
+    }
+    .tool-card-chevron { margin-left: auto; transition: transform 0.2s; }
+    .tool-card-chevron.open { transform: rotate(180deg); }
+    .tool-card-body { padding: 10px 12px; }
+    .tool-card-body pre {
+      font-size: 11px;
+      white-space: pre-wrap;
+      color: #374151;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .tool-meta {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;
+    }
+    .tool-meta-tag {
+      font-size: 11px; padding: 1px 7px; border-radius: 6px;
+      background: #ede9fe; color: #6d28d9; font-family: monospace;
+    }
+
+    /* ── Loading dots ────────────────────────────────────────── */
+    .typing { display: flex; align-items: center; gap: 5px; padding: 14px 16px; }
+    .typing span {
+      width: 7px; height: 7px; background: #9ca3af; border-radius: 50%;
+      animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-8px)} }
+
+    /* ── Completion banner ───────────────────────────────────── */
+    .done-banner {
+      text-align: center; padding: 10px 16px;
+      background: #dcfce7; color: #166534;
+      border-radius: 10px; font-size: 13px; font-weight: 500;
+      border: 1px solid #bbf7d0;
+    }
+
+    /* ── Welcome card (skill list) ────────────────────────────── */
+    .welcome-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-left: 41px;
+      max-width: 72%;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+      font-size: 13px;
+    }
+    .welcome-card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--dark);
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .skill-item {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px solid #f9fafb;
+    }
+    .skill-item:last-child { border-bottom: none; }
+    .skill-icon {
+      width: 28px; height: 28px; border-radius: 7px;
+      background: #ede9fe; color: var(--indigo);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; flex-shrink: 0; font-weight: 700;
+    }
+    .skill-name { font-weight: 600; color: var(--dark); font-size: 13px; }
+    .skill-desc { color: #6b7280; font-size: 12px; line-height: 1.4; margin-top: 1px; }
+
+    /* ── Quick reply buttons ──────────────────────────────────── */
+    .quick-replies {
+      flex-shrink: 0;
+      padding: 8px 16px 0;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .quick-btn {
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1.5px solid;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s;
+      background: #fff;
+      white-space: nowrap;
+    }
+    .quick-btn.confirm  { border-color: #22c55e; color: #166534; }
+    .quick-btn.confirm:hover  { background: #22c55e; color: #fff; }
+    .quick-btn.cancel   { border-color: #ef4444; color: #b91c1c; }
+    .quick-btn.cancel:hover   { background: #ef4444; color: #fff; }
+    .quick-btn.modify   { border-color: #6b7280; color: #374151; }
+    .quick-btn.modify:hover   { background: #6b7280; color: #fff; }
+    .quick-btn.allow-once    { border-color: #3b82f6; color: #1d4ed8; }
+    .quick-btn.allow-once:hover    { background: #3b82f6; color: #fff; }
+    .quick-btn.allow-session { border-color: var(--indigo); color: var(--indigo); }
+    .quick-btn.allow-session:hover { background: var(--indigo); color: #fff; }
+    .quick-btn.deny     { border-color: #9ca3af; color: #6b7280; }
+    .quick-btn.deny:hover     { background: #9ca3af; color: #fff; }
+
+    /* ── Input area ──────────────────────────────────────────── */
+    .input-area {
+      flex-shrink: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+    }
+    .input-inner {
+      max-width: 860px; margin: 0 auto;
+      display: flex; gap: 10px; align-items: flex-end;
+    }
+    .input-box {
+      flex: 1;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 14px;
+      resize: none;
+      outline: none;
+      max-height: 120px;
+      min-height: 42px;
+      line-height: 1.5;
+      font-family: inherit;
+      transition: border-color 0.2s;
+      background: #fafafa;
+    }
+    .input-box:focus { border-color: var(--indigo); background: #fff; }
+    .input-box:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-send {
+      background: var(--indigo); color: #fff; border: none;
+      width: 42px; height: 42px;
+      border-radius: 10px; cursor: pointer;
+      font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-send:not(:disabled):hover { background: var(--indigo-d); }
+    .hint {
+      font-size: 11px; color: #9ca3af;
+      text-align: center; margin-top: 7px;
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────── */
+    .messages::-webkit-scrollbar { width: 6px; }
+    .messages::-webkit-scrollbar-track { background: #f3f4f6; }
+    .messages::-webkit-scrollbar-thumb { background: #9ca3af; border-radius: 3px; }
+    .messages::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Topbar ──────────────────────────────────────────────── -->
+  <div class="topbar">
+    <div class="dot-pulse"></div>
+    <div class="topbar-logo">Agent <span>v2</span></div>
+    <div
+      class="state-badge"
+      :style="{ background: stateConfig.bg, color: stateConfig.color }"
+    >{{ stateConfig.label }}</div>
+    <div class="topbar-spacer"></div>
+    <button class="btn-topbar" @click="newSession" :disabled="isLoading">
+      ＋ 新会话
+    </button>
+  </div>
+
+  <!-- ── Plan Bar ────────────────────────────────────────────── -->
+  <div
+    v-if="currentPlan"
+    class="plan-bar"
+    :class="planBarExpanded ? 'plan-bar-expanded' : 'plan-bar-collapsed'"
+  >
+    <div class="plan-bar-header" @click="planBarExpanded = !planBarExpanded">
+      <span style="font-size:13px">📋</span>
+      <div class="plan-bar-intent">
+        <strong>{{ currentPlan.intent }}</strong>
+        <em v-if="currentPlan.matched_skill"> · {{ currentPlan.matched_skill }}</em>
+      </div>
+      <div class="step-dots">
+        <div
+          v-for="(step, i) in currentPlan.steps"
+          :key="step.id"
+          class="step-dot"
+          :data-status="step.status"
+          :title="step.description"
+        ></div>
+      </div>
+      <span
+        class="plan-bar-toggle"
+        :class="{ open: planBarExpanded }"
+      >▾</span>
+    </div>
+    <div class="plan-bar-body" v-show="planBarExpanded">
+      <div
+        v-for="(step, i) in currentPlan.steps"
+        :key="step.id"
+        class="plan-step-row"
+      >
+        <div class="plan-step-num" :class="step.status">{{ i + 1 }}</div>
+        <div class="plan-step-desc">{{ step.description }}</div>
+        <span class="perm-tag" :class="`perm-${step.permission}`">{{ step.permission }}</span>
+        <span style="font-size:16px; width:18px; text-align:center">{{ stepStatusIcon(step.status) }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Messages ────────────────────────────────────────────── -->
+  <div class="messages" ref="msgContainer">
+    <template v-for="(msg, idx) in messages" :key="idx">
+
+      <!-- Loading -->
+      <div v-if="msg.type === 'loading'" class="msg-row">
+        <div class="avatar agent">🤖</div>
+        <div class="bubble agent typing">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- State change badge -->
+      <div v-else-if="msg.type === 'state'" class="state-change">
+        <div class="state-change-inner">{{ msg.text }}</div>
+      </div>
+
+      <!-- Welcome card (skill list) -->
+      <div v-else-if="msg.type === 'welcome'" class="msg-row">
+        <div class="avatar agent">🤖</div>
+        <div class="welcome-card">
+          <div class="welcome-card-title">✅ Agent 已就绪 — 已注册 {{ msg.skills.length }} 个 Skill，{{ msg.tools }} 个工具</div>
+          <div v-for="s in msg.skills" :key="s.dir_name" class="skill-item">
+            <div class="skill-icon">S</div>
+            <div>
+              <div class="skill-name">{{ s.name }}</div>
+              <div class="skill-desc">{{ s.description }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool call card -->
+      <div v-else-if="msg.type === 'tool'" class="tool-card">
+        <div class="tool-card-header" @click="msg.open = !msg.open">
+          <span>⚡</span>
+          <span>{{ msg.name }}</span>
+          <span class="tool-card-chevron" :class="{ open: msg.open }">▾</span>
+        </div>
+        <div class="tool-card-body" v-show="msg.open">
+          <div class="tool-meta">
+            <span v-for="(v, k) in msg.args" :key="k" class="tool-meta-tag">
+              {{ k }}={{ JSON.stringify(v) }}
+            </span>
+          </div>
+          <pre>{{ typeof msg.args === 'object' ? JSON.stringify(msg.args, null, 2) : msg.args }}</pre>
+        </div>
+      </div>
+
+      <!-- Completion banner -->
+      <div v-else-if="msg.type === 'done'" class="done-banner">
+        🎉 所有步骤执行完毕
+      </div>
+
+      <!-- Normal chat bubble -->
+      <div v-else class="msg-row" :class="msg.role">
+        <div class="avatar" :class="msg.role">
+          {{ msg.role === 'agent' ? '🤖' : '👤' }}
+        </div>
+        <div class="bubble" :class="msg.role">
+          <span
+            v-if="msg.role === 'agent'"
+            v-html="renderMd(msg.content)"
+          ></span>
+          <span v-else>{{ msg.content }}</span>
+        </div>
+      </div>
+
+    </template>
+  </div>
+
+  <!-- ── Quick Replies ────────────────────────────────────────── -->
+  <div class="quick-replies" v-if="quickReplies.length">
+    <button
+      v-for="qr in quickReplies"
+      :key="qr.text"
+      class="quick-btn"
+      :class="qr.style"
+      :disabled="isLoading"
+      @click="sendQuickReply(qr.text)"
+    >{{ qr.label }}</button>
+  </div>
+
+  <!-- ── Input ────────────────────────────────────────────────── -->
+  <div class="input-area">
+    <div class="input-inner">
+      <textarea
+        class="input-box"
+        v-model="inputText"
+        :placeholder="inputPlaceholder"
+        @keydown.enter.exact.prevent="send"
+        :disabled="isLoading || currentState === 'completed'"
+        rows="1"
+        ref="inputEl"
+      ></textarea>
+      <button
+        class="btn-send"
+        @click="send"
+        :disabled="isLoading || !inputText.trim() || currentState === 'completed'"
+      >{{ isLoading ? '…' : '↑' }}</button>
+    </div>
+    <div class="hint">由 Pangu DeepSeek-R1 驱动 · Agent v2 框架 · 端口 8001</div>
+  </div>
+
+</div>
+
+<script>
+const { createApp, ref, computed, nextTick, onMounted } = Vue
+
+const API_BASE = 'http://localhost:8001'
+
+// ── 状态配置 ──────────────────────────────────────────────────────
+const STATE_CONFIG = {
+  init:                  { label: 'INIT',            color: '#6b7280', bg: '#f3f4f6' },
+  planning:              { label: 'PLANNING...',      color: '#d97706', bg: '#fffbeb' },
+  awaiting_plan_confirm: { label: 'AWAITING CONFIRM', color: '#2563eb', bg: '#eff6ff' },
+  executing:             { label: 'EXECUTING',        color: '#059669', bg: '#ecfdf5' },
+  awaiting_permission:   { label: 'AWAITING PERM',    color: '#dc2626', bg: '#fef2f2' },
+  skill_dialogue:        { label: 'SKILL DIALOGUE',   color: '#7c3aed', bg: '#f5f3ff' },
+  completed:             { label: 'COMPLETED',        color: '#16a34a', bg: '#dcfce7' },
+}
+
+// ── 步骤状态图标 ───────────────────────────────────────────────────
+const STEP_ICONS = {
+  pending:          '⏳',
+  waiting_approval: '🔐',
+  running:          '▶',
+  done:             '✅',
+  failed:           '❌',
+  skipped:          '⏭',
+}
+
+// ── 快捷回复配置 ───────────────────────────────────────────────────
+const QUICK_REPLY_MAP = {
+  awaiting_plan_confirm: [
+    { text: '确认',    label: '✅ 确认执行',  style: 'confirm' },
+    { text: '取消',    label: '❌ 取消',       style: 'cancel' },
+  ],
+  awaiting_permission: [
+    { text: '允许本次', label: '允许本次',   style: 'allow-once' },
+    { text: '允许会话', label: '允许本会话', style: 'allow-session' },
+    { text: '拒绝',     label: '🚫 拒绝',    style: 'deny' },
+  ],
+}
+
+createApp({
+  setup() {
+    const messages     = ref([])
+    const inputText    = ref('')
+    const isLoading    = ref(false)
+    const currentState = ref('init')
+    const currentPlan  = ref(null)
+    const sessionId    = ref(null)
+    const msgContainer = ref(null)
+    const inputEl      = ref(null)
+    const planBarExpanded = ref(false)
+
+    // ── 计算属性 ──────────────────────────────────────────────────
+
+    const stateConfig = computed(() =>
+      STATE_CONFIG[currentState.value] || STATE_CONFIG.init
+    )
+
+    const quickReplies = computed(() =>
+      QUICK_REPLY_MAP[currentState.value] || []
+    )
+
+    const inputPlaceholder = computed(() => {
+      const map = {
+        init:                  '描述您的需求，Agent 将自动规划工作流...',
+        planning:              '正在规划中，请稍候...',
+        awaiting_plan_confirm: '回复"确认"执行，"修改 <说明>"调整，"取消"放弃',
+        executing:             '正在执行步骤...',
+        awaiting_permission:   '回复"允许本次"、"允许会话"或"拒绝"',
+        skill_dialogue:        '请回答技能的问题...',
+        completed:             '任务已完成，点击右上角"新会话"重新开始',
+      }
+      return map[currentState.value] || '输入消息...'
+    })
+
+    // ── 工具函数 ──────────────────────────────────────────────────
+
+    const scrollToBottom = () => nextTick(() => {
+      if (msgContainer.value)
+        msgContainer.value.scrollTop = msgContainer.value.scrollHeight
+    })
+
+    const renderMd = text => text ? marked.parse(text) : ''
+
+    const stepStatusIcon = status => STEP_ICONS[status] || '?'
+
+    const removeLoading = () => {
+      const idx = messages.value.findIndex(m => m.type === 'loading')
+      if (idx !== -1) messages.value.splice(idx, 1)
+    }
+
+    const pushStateChange = (state, prevState) => {
+      if (state === prevState) return
+      const cfg = STATE_CONFIG[state]
+      if (!cfg) return
+      messages.value.push({
+        type: 'state',
+        text: `→ ${cfg.label}`,
+      })
+    }
+
+    // ── API 调用 ──────────────────────────────────────────────────
+
+    const sendMessage = async text => {
+      isLoading.value = true
+      messages.value.push({ type: 'loading' })
+      scrollToBottom()
+
+      try {
+        const res = await fetch(`${API_BASE}/agent/chat/${sessionId.value}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        })
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }))
+          throw new Error(err.detail || res.statusText)
+        }
+
+        const data = await res.json()
+        // data: { reply, state, plan, tool_calls }
+
+        removeLoading()
+
+        // 状态变化提示
+        pushStateChange(data.state, currentState.value)
+        const prevState = currentState.value
+        currentState.value = data.state
+
+        // 更新方案（有 plan 时才更新，避免被 null 覆盖）
+        if (data.plan) {
+          currentPlan.value = data.plan
+          // 有新方案时自动展开 planBar
+          if (prevState === 'init' || prevState === 'planning') {
+            planBarExpanded.value = true
+          }
+        }
+
+        // 工具调用卡片
+        if (data.tool_calls && data.tool_calls.length) {
+          for (const tc of data.tool_calls) {
+            messages.value.push({
+              type: 'tool',
+              name: tc.name || tc,
+              args: tc.args || {},
+              open: false,
+            })
+          }
+        }
+
+        // Agent 回复气泡
+        if (data.reply) {
+          messages.value.push({
+            type: 'normal',
+            role: 'agent',
+            content: data.reply,
+          })
+        }
+
+        // 完成提示
+        if (data.state === 'completed') {
+          messages.value.push({ type: 'done' })
+        }
+
+      } catch (e) {
+        removeLoading()
+        messages.value.push({
+          type: 'normal',
+          role: 'agent',
+          content: `⚠️ 请求出错：${e.message}`,
+        })
+      } finally {
+        isLoading.value = false
+        scrollToBottom()
+        nextTick(() => inputEl.value?.focus())
+      }
+    }
+
+    // ── 用户操作 ──────────────────────────────────────────────────
+
+    const send = async () => {
+      const text = inputText.value.trim()
+      if (!text || isLoading.value || !sessionId.value) return
+      messages.value.push({ type: 'normal', role: 'user', content: text })
+      inputText.value = ''
+      scrollToBottom()
+      await sendMessage(text)
+    }
+
+    const sendQuickReply = async text => {
+      if (isLoading.value) return
+      // 对于"修改"操作，让用户在输入框填写说明
+      if (text === '修改') {
+        inputText.value = '修改 '
+        nextTick(() => inputEl.value?.focus())
+        return
+      }
+      messages.value.push({ type: 'normal', role: 'user', content: text })
+      scrollToBottom()
+      await sendMessage(text)
+    }
+
+    const initSession = async () => {
+      currentState.value = 'init'
+      currentPlan.value  = null
+      messages.value     = []
+      isLoading.value    = false
+
+      try {
+        const res  = await fetch(`${API_BASE}/agent/session`, { method: 'POST' })
+        const data = await res.json()
+        sessionId.value = data.session_id
+
+        // 欢迎卡片：展示已注册的 skills
+        messages.value.push({
+          type:   'welcome',
+          skills: data.registered_skills || [],
+          tools:  (data.registered_tools || []).length,
+        })
+
+        // 显示 agent 欢迎语
+        messages.value.push({
+          type:    'normal',
+          role:    'agent',
+          content: data.message ||
+            '您好！请描述您的需求，我将分析意图、规划工作流并逐步执行。',
+        })
+
+        scrollToBottom()
+      } catch (e) {
+        messages.value.push({
+          type:    'normal',
+          role:    'agent',
+          content: `⚠️ 无法连接 Agent 服务（${API_BASE}）\n\n请确认已运行：\n\`\`\`\npython agent/main.py\n\`\`\`\n错误详情：${e.message}`,
+        })
+      }
+    }
+
+    const newSession = async () => {
+      if (isLoading.value) return
+      await initSession()
+    }
+
+    onMounted(() => initSession())
+
+    return {
+      messages, inputText, isLoading, currentState, currentPlan,
+      planBarExpanded, msgContainer, inputEl,
+      stateConfig, quickReplies, inputPlaceholder,
+      send, sendQuickReply, newSession, renderMd, stepStatusIcon,
+    }
+  }
+}).mount('#app')
+</script>
+</body>
+</html>
